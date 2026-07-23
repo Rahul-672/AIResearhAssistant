@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Research Assistant</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0f1117; color: #e6e6e6; min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; padding: 2rem 1rem;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: .3rem; }
+  .subtitle { color: #8a8f98; margin-bottom: 1.5rem; font-size: .95rem; }
+  .container { width: 100%; max-width: 860px; }
+  .input-row { display: flex; gap: .6rem; margin-bottom: .6rem; }
+  input[type=text] {
+    flex: 1; padding: .8rem 1rem; border-radius: 10px; border: 1px solid #2c3140;
+    background: #1a1e28; color: #e6e6e6; font-size: 1rem; outline: none;
+  }
+  input[type=text]:focus { border-color: #4f7cff; }
+  button {
+    padding: .8rem 1.4rem; border-radius: 10px; border: none; cursor: pointer;
+    background: #4f7cff; color: white; font-size: 1rem; font-weight: 600;
+  }
+  button:disabled { background: #33405f; cursor: not-allowed; }
+  .conv-row { color: #8a8f98; font-size: .85rem; margin-bottom: 1.2rem; display: none; }
+  .conv-row a { color: #6f9bff; cursor: pointer; }
+
+  /* Phase stepper */
+  .stepper { display: none; gap: .4rem; margin-bottom: 1.2rem; flex-wrap: wrap; }
+  .step {
+    padding: .35rem .8rem; border-radius: 999px; font-size: .85rem;
+    background: #1a1e28; border: 1px solid #2c3140; color: #8a8f98;
+  }
+  .step.active { border-color: #4f7cff; color: #e6e6e6; }
+  .step.active::before {
+    content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+    border: 2px solid #4f7cff; border-top-color: transparent; margin-right: .45rem;
+    animation: spin .8s linear infinite; vertical-align: -1px;
+  }
+  .step.done { border-color: #2f9e5f; color: #7fd6a4; }
+  .step.done::before { content: "✓ "; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  details {
+    background: #1a1e28; border: 1px solid #2c3140; border-radius: 10px;
+    padding: .8rem 1rem; margin-bottom: 1rem; display: none;
+  }
+  details summary { cursor: pointer; color: #8a8f98; font-weight: 600; }
+  details .md { margin-top: .8rem; }
+  .subtopics { display: none; flex-direction: column; gap: .6rem; margin-bottom: 1rem; }
+  .subtopic {
+    background: #1a1e28; border: 1px solid #2c3140; border-radius: 10px; padding: .7rem 1rem;
+  }
+  .subtopic .st-head { display: flex; justify-content: space-between; align-items: center; }
+  .subtopic .st-name { font-weight: 600; }
+  .subtopic .st-status { font-size: .8rem; color: #8a8f98; }
+  .subtopic.done .st-status { color: #7fd6a4; }
+  .subtopic .st-findings { display: none; margin-top: .6rem; font-size: .9rem; }
+  .subtopic.open .st-findings { display: block; }
+
+  #report {
+    background: #1a1e28; border: 1px solid #2c3140; border-radius: 10px;
+    padding: 1.5rem; display: none; line-height: 1.6;
+  }
+  .md h1, .md h2, .md h3 { margin: 1rem 0 .5rem; }
+  .md p, .md ul, .md ol { margin-bottom: .8rem; }
+  .md ul, .md ol { padding-left: 1.4rem; }
+  .md a { color: #6f9bff; }
+  .md code { background: #12151d; padding: .1rem .35rem; border-radius: 5px; }
+  .error { color: #ff7b7b; }
+</style>
+</head>
+<body>
+  <div class="container">
+    <h1>🔎 Research Assistant</h1>
+    <p class="subtitle">Scope → Plan → Parallel research → Streamed report &nbsp;·&nbsp; Spring Boot + Spring AI + Gemini + Tavily</p>
+
+    <div class="input-row">
+      <input id="question" type="text" placeholder="Ask a research question, e.g. 'Compare Kafka vs RabbitMQ for microservices'" />
+      <button id="go">Research</button>
+    </div>
+    <p class="conv-row" id="convRow">
+      Follow-up mode: next question keeps this conversation's context.
+      <a id="newConv">Start new conversation</a>
+    </p>
+
+    <div class="stepper" id="stepper">
+      <span class="step" data-phase="scoping">1 · Scoping</span>
+      <span class="step" data-phase="planning">2 · Planning</span>
+      <span class="step" data-phase="researching">3 · Researching</span>
+      <span class="step" data-phase="reporting">4 · Writing report</span>
+    </div>
+
+    <details id="briefBox"><summary>Research brief</summary><div class="md" id="brief"></div></details>
+    <div class="subtopics" id="subtopics"></div>
+    <div id="report" class="md"></div>
+  </div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const btn = $('go'), input = $('question');
+  let conversationId = null;
+  let es = null;
+
+  function setPhase(phase) {
+    const order = ['scoping', 'planning', 'researching', 'reporting'];
+    const idx = order.indexOf(phase);
+    document.querySelectorAll('.step').forEach(el => {
+      const i = order.indexOf(el.dataset.phase);
+      el.classList.toggle('active', i === idx);
+      el.classList.toggle('done', i < idx);
+    });
+  }
+
+  function finishStepper() {
+    document.querySelectorAll('.step').forEach(el => {
+      el.classList.remove('active');
+      el.classList.add('done');
+    });
+  }
+
+  function run() {
+    const question = input.value.trim();
+    if (!question) return;
+    if (es) es.close();
+
+    btn.disabled = true;
+    $('stepper').style.display = 'flex';
+    $('briefBox').style.display = 'none';
+    $('subtopics').style.display = 'none';
+    $('subtopics').innerHTML = '';
+    $('report').style.display = 'none';
+    $('report').innerHTML = '';
+    let reportMd = '';
+
+    const params = new URLSearchParams({ question });
+    if (conversationId) params.set('conversationId', conversationId);
+    es = new EventSource('/api/research/stream?' + params);
+
+    es.addEventListener('phase', e => setPhase(JSON.parse(e.data).phase));
+
+    es.addEventListener('brief', e => {
+      $('brief').innerHTML = marked.parse(JSON.parse(e.data).brief || '');
+      $('briefBox').style.display = 'block';
+    });
+
+    es.addEventListener('plan', e => {
+      const plan = JSON.parse(e.data);
+      const box = $('subtopics');
+      box.style.display = 'flex';
+      (plan.subTopics || []).forEach(st => {
+        const div = document.createElement('div');
+        div.className = 'subtopic';
+        div.dataset.topic = st.topic;
+        div.innerHTML =
+          '<div class="st-head"><span class="st-name">' + st.topic +
+          '</span><span class="st-status">searching…</span></div>' +
+          '<div class="st-findings md"></div>';
+        div.querySelector('.st-head').addEventListener('click',
+          () => div.classList.toggle('open'));
+        box.appendChild(div);
+      });
+    });
+
+    es.addEventListener('subFindings', e => {
+      const d = JSON.parse(e.data);
+      const div = [...document.querySelectorAll('.subtopic')]
+        .find(el => el.dataset.topic === d.topic);
+      if (div) {
+        div.classList.add('done');
+        div.querySelector('.st-status').textContent = '✓ done — click to view findings';
+        div.querySelector('.st-findings').innerHTML = marked.parse(d.findings || '');
+      }
+    });
+
+    es.addEventListener('reportToken', e => {
+      reportMd += JSON.parse(e.data).token;
+      $('report').style.display = 'block';
+      $('report').innerHTML = marked.parse(reportMd);
+    });
+
+    es.addEventListener('done', e => {
+      const d = JSON.parse(e.data);
+      conversationId = d.conversationId;
+      $('report').innerHTML = marked.parse(d.report || reportMd);
+      $('convRow').style.display = 'block';
+      finishStepper();
+      btn.disabled = false;
+      input.value = '';
+      input.placeholder = 'Ask a follow-up question…';
+      es.close();
+    });
+
+    es.addEventListener('error', e => {
+      if (e.data) {
+        $('report').innerHTML = '<p class="error">Error: ' + JSON.parse(e.data).message + '</p>';
+        $('report').style.display = 'block';
+      }
+      btn.disabled = false;
+      es.close();
+    });
+  }
+
+  $('newConv').addEventListener('click', () => {
+    conversationId = null;
+    $('convRow').style.display = 'none';
+    input.placeholder = "Ask a research question, e.g. 'Compare Kafka vs RabbitMQ for microservices'";
+  });
+  btn.addEventListener('click', run);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+</script>
+</body>
+</html>

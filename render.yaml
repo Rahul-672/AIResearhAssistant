@@ -1,0 +1,18 @@
+# Render Blueprint — makes deployment one-click:
+# Render dashboard → New → Blueprint → connect this repo.
+# It provisions the service from the Dockerfile; you only paste the two keys.
+services:
+  - type: web
+    name: research-assistant
+    runtime: docker
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: AI_API_KEY
+        sync: false          # prompted in the dashboard, never stored in git
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: RATELIMIT_PER_HOUR
+        value: "5"

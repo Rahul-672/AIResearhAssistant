@@ -1,0 +1,18 @@
+# Production profile: activate with SPRING_PROFILES_ACTIVE=prod
+logging:
+  level:
+    root: INFO
+    com.example.researchassistant: INFO
+
+server:
+  # Don't leak exception details in error responses
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-exception: false
+
+spring:
+  mvc:
+    async:
+      # SSE requests can legitimately run for minutes
+      request-timeout: 300000
